@@ -15,11 +15,12 @@ import com.chenmeng.project.mapper.UserMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.util.DigestUtils;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -41,9 +42,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
     private UserMapper userMapper;
 
     /**
-     * 盐值，混淆密码
+     * 密码加密器（BCrypt 自带随机盐，无需手动维护盐值）
      */
-    private static final String SALT = "chenmeng";
+    private static final PasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
 
     @Override
     public long userRegister(String userAccount, String email, String phone, String userPassword, String confirmPassword) {
@@ -79,7 +80,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号重复");
             }
             // 2. 加密
-            String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
+            String encryptPassword = PASSWORD_ENCODER.encode(userPassword);
             // 3. 插入新用户数据
             User user = new User();
             user.setUserAccount(userAccount);
@@ -107,20 +108,20 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
         if (userPassword.length() < 8) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "密码错误");
         }
-        // 2. 加密
-        String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
-        // 3. 查询用户是否存在
+        // 2. 查询用户（BCrypt 不可逆，只能按账号查出来再校验）
         LambdaQueryWrapper<User> lambdaQueryWrapper = new LambdaQueryWrapper<>();
         lambdaQueryWrapper.eq(User::getUserAccount, userAccount);
-        lambdaQueryWrapper.eq(User::getUserPassword, userPassword);
         User user = userMapper.selectOne(lambdaQueryWrapper);
-        // 用户不存在
-        if (user == null) {
-            log.info("user login failed, userAccount cannot match userPassword");
+        // 3. 校验密码
+        if (user == null || !PASSWORD_ENCODER.matches(userPassword, user.getUserPassword())) {
+            log.info("user login failed, userAccount: {}", userAccount);
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在或密码错误");
         }
-        // 4. 记录用户的登录态到 session
-        request.getSession().setAttribute(USER_LOGIN_STATE, user);
+        // 4. 记录用户的登录态到 session（脱敏后再存，避免缓存密码哈希）
+        User sessionUser = new User();
+        BeanUtils.copyProperties(user, sessionUser);
+        sessionUser.setUserPassword(null);
+        request.getSession().setAttribute(USER_LOGIN_STATE, sessionUser);
         return user;
     }
 
@@ -194,7 +195,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
         }
         synchronized (userAccount.intern()) {
             // 3. 加密
-            String encryptPassword = DigestUtils.md5DigestAsHex((SALT + newPassword).getBytes());
+            String encryptPassword = PASSWORD_ENCODER.encode(newPassword);
             // 4. 更新数据
             user.setUserPassword(encryptPassword);
             boolean result = this.updateById(user);

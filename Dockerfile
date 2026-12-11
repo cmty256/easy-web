@@ -1,12 +1,15 @@
-FROM maven:3.5-jdk-8-alpine as builder
+FROM maven:3.9-eclipse-temurin-17 AS builder
 
-# Copy local code to the container image.
 WORKDIR /app
 COPY pom.xml .
 COPY src ./src
 
-# Build a release artifact.
 RUN mvn package -DskipTests
 
-# Run the web service on container startup.
-CMD ["java","-jar","/app/target/easy-web-0.0.1-SNAPSHOT.jar","--spring.profiles.active=prod"]
+FROM eclipse-temurin:17-jre
+
+WORKDIR /app
+COPY --from=builder /app/target/easy-web-0.0.1-SNAPSHOT.jar app.jar
+
+EXPOSE 7529
+CMD ["java","-jar","app.jar","--spring.profiles.active=prod"]

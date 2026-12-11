@@ -14,8 +14,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 
 import java.util.List;
 
@@ -41,7 +42,7 @@ public class UserController {
      * @return
      */
     @PostMapping("/register")
-    public BaseResponse<Long> userRegister(@RequestBody UserRegisterRequest userRegisterRequest) {
+    public BaseResponse<Long> userRegister(@Valid @RequestBody UserRegisterRequest userRegisterRequest) {
         if (userRegisterRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -51,7 +52,7 @@ public class UserController {
         String userPassword = userRegisterRequest.getUserPassword();
         String confirmPassword = userRegisterRequest.getConfirmPassword();
         if (StringUtils.isAnyBlank(userAccount, email, phone, userPassword, confirmPassword)) {
-            return null;
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数不能为空");
         }
 
         long result = userService.userRegister(userAccount, email, phone, userPassword, confirmPassword);
@@ -66,18 +67,21 @@ public class UserController {
      * @return
      */
     @PostMapping("/login")
-    public BaseResponse<User> userLogin(@RequestBody UserLoginRequest userLoginRequest, HttpServletRequest request) {
+    public BaseResponse<UserVO> userLogin(@Valid @RequestBody UserLoginRequest userLoginRequest, HttpServletRequest request) {
         if (userLoginRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         String userAccount = userLoginRequest.getUserAccount();
         String userPassword = userLoginRequest.getUserPassword();
         if (StringUtils.isAnyBlank(userAccount, userPassword)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR);
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号或密码不能为空");
         }
 
         User user = userService.userLogin(userAccount, userPassword, request);
-        return ResultUtils.success(user);
+        // 只返回视图对象，避免把密码哈希返回给前端
+        UserVO userVO = new UserVO();
+        BeanUtils.copyProperties(user, userVO);
+        return ResultUtils.success(userVO);
     }
 
 
@@ -119,7 +123,7 @@ public class UserController {
      * @return {@code BaseResponse<Long>}
      */// endregion
     @PostMapping("/passwordBack")
-    public BaseResponse<Long> passwordBack(@RequestBody UserPasswBackRequest userPasswBackRequest) {
+    public BaseResponse<Long> passwordBack(@Valid @RequestBody UserPasswBackRequest userPasswBackRequest) {
         if (userPasswBackRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -128,7 +132,7 @@ public class UserController {
         String userPassword = userPasswBackRequest.getNewPassword();
         String confirmPassword = userPasswBackRequest.getConfirmPassword();
         if (StringUtils.isAnyBlank(userAccount, email, userPassword, confirmPassword)) {
-            return null;
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数不能为空");
         }
         long result = userService.passwordBack(userAccount, email, userPassword, confirmPassword);
         return ResultUtils.success(result);
@@ -211,6 +215,9 @@ public class UserController {
         }
 
         User user = userService.getById(id);
+        if (user == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
+        }
         UserVO userVO = new UserVO();
         BeanUtils.copyProperties(user, userVO);
         return ResultUtils.success(userVO);
@@ -223,6 +230,7 @@ public class UserController {
      * @param request
      * @return
      */
+    @GetMapping("/list")
     public BaseResponse<List<UserVO>> listUser(UserQueryRequest userQueryRequest, HttpServletRequest request) {
         List<UserVO> userVOList = userService.listUser(userQueryRequest, request);
         // 返回结果

@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -38,6 +38,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 public class RequestLogAspect {
     private static final Logger log = LoggerFactory.getLogger(RequestLogAspect.class);
+
+    /**
+     * 打印日志时需要脱敏的请求头（避免泄露凭证）
+     */
+    private static final Set<String> SENSITIVE_HEADERS = new HashSet<>(Arrays.asList(
+            "authorization", "cookie", "set-cookie", "token", "x-token",
+            "x-access-token", "proxy-authorization"));
 
     @Around("execution(* com.chenmeng.project.controller.*.*(..))")
     public Object aroundApi(ProceedingJoinPoint point) throws Throwable {
@@ -219,6 +226,9 @@ public class RequestLogAspect {
         while (headers.hasMoreElements()) {
             String headerName = headers.nextElement();
             String headerValue = request.getHeader(headerName);
+            if (headerName != null && SENSITIVE_HEADERS.contains(headerName.toLowerCase())) {
+                headerValue = "******";
+            }
             beforeReqLog.append("{}: {}\n");
             beforeReqArgs.add(headerName);
             beforeReqArgs.add(headerValue);
